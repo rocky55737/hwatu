@@ -154,7 +154,7 @@ function newState(code,epoch){return{code,epoch,rev:0,bet:500,phase:'lobby',play
 function addPlayer(S,id,name,money,bot){if(S.players.length>=MAXP||P(S,id))return false;S.players.push({id,name,money,bot:!!bot,on:true,wait:S.phase==='lobby'?0:1,sat:0});return true}
 function setStep(S,step,ms,now){S.G.step=step;S.tid++;S.due=now+ms;S.span=ms}
 function fx(S,pid,text,sub){S.fx.n++;S.fx.l.push({n:S.fx.n,pid,text,sub:sub||''});S.fx.l=S.fx.l.slice(-6)}
-function turnStep(S,now){const p=P(S,curr(S.G));setStep(S,'turn',p&&p.bot?1100:p&&p.on?30000:2000,now)}
+function turnStep(S,now){const p=P(S,curr(S.G));setStep(S,'turn',p&&p.bot?1100:p&&p.on?45000:2000,now)}
 
 function deal(S,now){
   if(S.nextBet){S.bet=S.nextBet;S.nextBet=0}
@@ -203,7 +203,7 @@ function play(S,pid,a,now){
     if(a.bomb&&same.length===3&&F.length===1){cs=same;G.shook[pid]++;G.pass[pid]+=2;fx(S,pid,'폭탄!','2배')}
     else if(a.shake&&same.length===3&&!F.length&&!G.shookM.includes(m)){G.shook[pid]++;G.shookM.push(m);fx(S,pid,'흔들기!',m+'월 3장, 2배')}
     G.hands[pid]=h.filter(i=>!cs.includes(i));G.played=cs;G.pick1=null;
-    if(needPick(F)){G.opts=F;setStep(S,'pick1',P(S,pid).on||P(S,pid).bot?15000:1500,now);if(P(S,pid).bot)S.due=now+900}
+    if(needPick(F)){G.opts=F;setStep(S,'pick1',P(S,pid).on||P(S,pid).bot?22500:1500,now);if(P(S,pid).bot)S.due=now+900}
     else{G.pick1=F.length===2?F[0]:null;setStep(S,'flip',650,now)}
     return true;
   }
@@ -221,7 +221,7 @@ function flip(S,now){
   const G=S.G;
   if(isB(G.deck.at(-1))&&G.deck.length>1){const b=G.deck.pop();G.bon.push(b);fx(S,curr(G),'보너스!',`피 ${pv(b)}장, 한 번 더 뒤집어요`);setStep(S,'flip',900,now);return}
   const d=G.flip=G.deck.pop(),pm=G.played.length?M(G.played[0]):0,F=onF(G,M(d));G.pick2=null;
-  if(M(d)!==pm&&needPick(F)){G.opts=F;const p=P(S,curr(G));setStep(S,'pick2',p.bot?900:p.on?15000:1500,now);return}
+  if(M(d)!==pm&&needPick(F)){G.opts=F;const p=P(S,curr(G));setStep(S,'pick2',p.bot?900:p.on?22500:1500,now);return}
   if(M(d)!==pm&&F.length===2)G.pick2=F[0];
   setStep(S,'settle',850,now);
 }
@@ -253,7 +253,7 @@ function settle(S,now){
   const sc=score(G.cap[pid]);
   if(sc.total>=need(G)&&(!G.go[pid]||sc.total>G.goAt[pid])){
     if(!G.hands[pid].length&&!G.pass[pid]){finish(S,pid,sc,now);return}
-    const p=P(S,pid);setStep(S,'ask',p.bot?1300:p.on?25000:1500,now);return;
+    const p=P(S,pid);setStep(S,'ask',p.bot?1300:p.on?37500:1500,now);return;
   }
   nextTurn(S,now);
 }
