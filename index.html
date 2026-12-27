@@ -96,7 +96,9 @@ input{width:100%;height:48px;border-radius:8px;border:2px solid var(--deep);back
 .ln{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #1d171322}.ln b{font-variant-numeric:tabular-nums;white-space:nowrap}
 .ln span{overflow-wrap:anywhere}
 .up{color:#a3141d}.dn{color:#1f4c8f}
+.ln em{font-style:normal;font-size:13px;font-weight:700;padding:1px 6px;border-radius:4px;background:#1d171318}.ln .ow{background:var(--gold)}.ln .rd{background:#2f6b46;color:#fff}
 .show{display:flex;gap:4px;justify-content:center;--w:52px}
+.hint{font-size:14px;text-align:center}
 #sheet ul{margin:0;padding-left:18px;font-size:15px}#sheet li{margin:4px 0}
 .chips{display:flex;gap:6px}.chips button{padding:6px}.chips .sel{background:var(--red);color:#fff}
 #tip{position:fixed;z-index:8;width:min(330px,calc(100vw - 16px));background:var(--paper);color:var(--ink);border:3px solid var(--ink);border-radius:12px;padding:10px;pointer-events:none;box-shadow:0 8px 24px #0009;font-size:14px;line-height:1.4}
@@ -169,7 +171,10 @@ const need=G=>G.act.length===2?7:3;
 const P=(S,id)=>S.players.find(p=>p.id===id);
 const curr=G=>G.act[G.ti];
 const okP=p=>(p.bot||p.on)&&p.money>0;
-function newState(code,epoch){return{code,epoch,rev:0,bet:500,phase:'lobby',players:[],handNo:0,carry:1,lead:null,G:null,result:null,due:0,left:0,tid:0,fx:{n:0,l:[]}}}
+// 방장: 방을 만든 사람. 자리를 비우면 먼저 들어온 사람이 잠시 대신하고, 돌아오면 되찾는다.
+const ownerOf=S=>{const h=S.players.filter(p=>!p.bot&&p.on);return(h.find(p=>p.id===S.owner)||h[0])?.id??null};
+const inNext=(p,own)=>okP(p)&&(p.bot||!!p.ready||p.id===own); // 다음 판에 낄 사람
+function newState(code,epoch){return{code,epoch,owner:null,rev:0,bet:500,phase:'lobby',players:[],handNo:0,carry:1,lead:null,G:null,result:null,due:0,left:0,tid:0,fx:{n:0,l:[]}}}
 function addPlayer(S,id,name,money,bot){if(S.players.length>=MAXP||P(S,id))return false;S.players.push({id,name,money,bot:!!bot,on:true,wait:S.phase==='lobby'?0:1,sat:0});return true}
 function setStep(S,step,ms,now){S.G.step=step;S.tid++;S.due=now+ms;S.span=ms}
 function fx(S,pid,text,sub){S.fx.n++;S.fx.l.push({n:S.fx.n,pid,text,sub:sub||''});S.fx.l=S.fx.l.slice(-6)}
@@ -177,9 +182,9 @@ function turnStep(S,now){const p=P(S,curr(S.G));setStep(S,'turn',p&&p.bot?1100:p
 
 function deal(S,now){
   if(S.nextBet){S.bet=S.nextBet;S.nextBet=0}
-  const el=S.players.filter(okP);
+  const own=ownerOf(S),el=S.players.filter(p=>inNext(p,own));
   if(el.length<2){S.phase='lobby';S.G=null;S.result=null;S.due=0;S.tid++;return false}
-  S.handNo++;
+  S.handNo++;for(const p of S.players)p.ready=false;
   // 오래 쉰 사람 먼저, 그다음 지난 판 승자, 가장 오래 안 쉰 사람이 이번에 쉰다. 봇은 사람이 모자랄 때만.
   const ord=[...el].sort((a,b)=>(a.bot-b.bot)||(b.wait-a.wait)||((b.id===S.lead)-(a.id===S.lead))||(b.sat-a.sat));
   const pickd=new Set(ord.slice(0,3).map(p=>p.id));
@@ -279,7 +284,7 @@ function settle(S,now){
 function nextTurn(S,now){const G=S.G;if(!G.deck.length){finish(S,null,null,now);return}G.ti=(G.ti+1)%G.act.length;turnStep(S,now)}
 
 function finish(S,w,sc,now){
-  const G=S.G;S.phase='result';S.tid++;S.due=now+15000;S.span=15000;G.step='end';G.opts=[];
+  const G=S.G;S.phase='result';S.tid++;S.due=0;G.step='end';G.opts=[];
   if(!w){S.carry=Math.min(8,S.carry*2);S.result={w:null,carry:S.carry};fx(S,null,'나가리','다음 판 '+S.carry+'배');return}
   const go=sc.special?0:G.go[w],mul=[];let pts=sc.total+go;
   if(go>=3)mul.push([go+'고',2**(go-2)]);
@@ -331,7 +336,6 @@ function auto(S,pid){
 }
 function advance(S,now){ // 예정 시각이 되면 한 단계 진행
   if(!S.due||now<S.due)return false;
-  if(S.phase==='result'){deal(S,now);return true}
   if(S.phase!=='play')return false;
   const G=S.G;
   if(G.step==='flip')flip(S,now);else if(G.step==='settle')settle(S,now);
@@ -339,8 +343,8 @@ function advance(S,now){ // 예정 시각이 되면 한 단계 진행
   return true;
 }
 function viewFor(S,pid,now,host){
-  const G=S.G,v={epoch:S.epoch,rev:S.rev,host,code:S.code,bet:S.bet,nextBet:S.nextBet||0,phase:S.phase,carry:S.carry,handNo:S.handNo,tid:S.tid,left:Math.max(0,S.due-now),span:S.span||1,fx:S.fx,result:S.result,
-    players:S.players.map(p=>({id:p.id,name:p.name,money:p.money,bot:p.bot,on:p.on}))};
+  const G=S.G,v={epoch:S.epoch,rev:S.rev,host,code:S.code,bet:S.bet,nextBet:S.nextBet||0,phase:S.phase,carry:S.carry,owner:ownerOf(S),owner0:S.owner,handNo:S.handNo,tid:S.tid,left:Math.max(0,S.due-now),span:S.span||1,fx:S.fx,result:S.result,
+    players:S.players.map(p=>({id:p.id,name:p.name,money:p.money,bot:p.bot,on:p.on,ready:!!p.ready}))};
   if(G)v.G={act:G.act,turn:curr(G),step:G.step,floor:G.floor,deck:G.deck.length,cap:G.cap,played:G.played,flip:G.flip,opts:G.opts,go:G.go,shook:G.shook,shookM:G.shookM,ppuk:G.ppuk,bon:G.bon,stuck:G.stuck,pass:G.pass,sell:G.sell,n:Object.fromEntries(G.act.map(a=>[a,G.hands[a].length])),hand:G.hands[pid]||[]};
   return v;
 }
@@ -449,12 +453,12 @@ function broadcast(){const now=Date.now();lastBeat=now;for(const p of others())s
 function commit(){S.rev++;dirty=false;broadcast()}
 function host(st){S=st;S.epoch=Math.max(S.epoch,(V?.epoch||0)+1);const n=Date.now();
   for(const p of S.players)if(!p.bot&&!seen[p.id])seen[p.id]={at:n,vis:true};
-  if(!P(S,me.id))addPlayer(S,me.id,me.name,money);P(S,me.id).on=true;if(S.due)S.due=Math.max(S.due,n+1500);commit()}
+  if(!P(S,me.id))addPlayer(S,me.id,me.name,money);P(S,me.id).on=true;S.owner??=me.id;if(S.due)S.due=Math.max(S.due,n+1500);commit()}
 function takeover(){
   if(bk&&V&&bk.epoch===V.epoch)return host(bk);
   const s=newState(code,V?V.epoch+1:Date.now());
-  if(V){s.bet=V.bet;s.carry=V.carry;s.handNo=V.handNo;s.tid=V.tid;s.fx=V.fx;s.players=V.players.map(p=>({...p,wait:0,sat:0}))}
-  if(V&&V.phase!=='lobby'){s.phase='result';s.result={void:true};s.due=Date.now()+4000;s.span=4000}
+  if(V){s.owner=V.owner0;s.bet=V.bet;s.carry=V.carry;s.handNo=V.handNo;s.tid=V.tid;s.fx=V.fx;s.players=V.players.map(p=>({...p,wait:0,sat:0}))}
+  if(V&&V.phase!=='lobby'){s.phase='result';s.result={void:true}}
   host(s);
 }
 function recv(o){
@@ -473,9 +477,13 @@ function recv(o){
 }
 function sweep(){const n=Date.now();S.players=S.players.filter(p=>p.bot||p.id===me.id||(S.G&&S.phase==='play'&&S.G.act.includes(p.id))||(S.phase==='result'&&S.G?.act.includes(p.id)&&!p.gone)||!(p.gone||(!p.on&&n-(seen[p.id]?.at||0)>9e5)))}
 const BOTS=['순자봇','덕배봇','춘식봇'];
+const done=[];
 function act(pid,a,tid){
   const n=Date.now(),p=P(S,pid);if(!p)return;let ok=false;
-  if(a.t==='start'&&S.phase!=='play'&&(S.phase==='lobby'||tid===S.tid)){sweep();ok=deal(S,n)||true}
+  if(a.k){if(done.includes(a.k))return;done.push(a.k);if(done.length>200)done.shift()} // 재전송된 같은 요청은 한 번만
+  const own=ownerOf(S);if(['start','bet','bot','unbot'].includes(a.t)&&pid!==own)return;
+  if(a.t==='start'&&S.phase!=='play'&&(S.phase==='lobby'||tid===S.tid)){if(S.dropBots){S.players=S.players.filter(p=>!p.bot);S.dropBots=false}sweep();if(S.players.filter(x=>inNext(x,own)).length>=2)ok=deal(S,n)}
+  else if(a.t==='ready'&&S.phase!=='play'&&p.money>0){p.ready=!!a.v;ok=true}
   else if(a.t==='bet'&&[100,500,1000,2000].includes(a.v)){if(S.phase==='play')S.nextBet=a.v;else{S.bet=a.v;S.nextBet=0}ok=true}
   else if(a.t==='bot'&&S.players.filter(x=>x.bot).length<3){ok=addPlayer(S,'bot'+rid(5),BOTS.find(b=>!S.players.some(x=>x.name===b))||'봇',START,true)}
   else if(a.t==='unbot'){const G=S.phase==='play'?S.G.act:[],b=S.players.findLast(x=>x.bot&&!G.includes(x.id));if(b){S.players.splice(S.players.indexOf(b),1);ok=true}else if(G.length)S.dropBots=true}
@@ -483,14 +491,13 @@ function act(pid,a,tid){
   else if(tid===S.tid)ok=play(S,pid,a,n);
   if(ok)commit();
 }
-function doAct(a){const tid=V?.tid;if(S)act(me.id,a,tid);else{pend={a,tid,at:Date.now(),k:0};send({t:'act',a,tid},V?.host)}}
+function doAct(a){a.k=rid(8);const tid=V?.tid;if(S)act(me.id,a,tid);else{pend={a,tid,at:Date.now(),k:0};send({t:'act',a,tid},V?.host)}}
 function loop(){
   if(!code)return;const n=Date.now(),gap=n-lastTick;lastTick=n;
   if(gap>4000){lastV=n;for(const k in seen)seen[k].at=n} // 잠들었다 깨어남
   if(S){
     for(const p of S.players)if(!p.bot&&p.id!==me.id){const on=n-(seen[p.id]?.at||0)<11000&&!p.gone;if(p.on!==on){p.on=on;dirty=true;if(!on&&S.phase==='play'&&curr(S.G)===p.id&&S.G.step!=='flip'&&S.G.step!=='settle')S.due=Math.min(S.due,n+2000)}}
     for(const p of S.players)if(p.bot&&p.money<=0&&S.phase!=='play'){p.money=START;dirty=true}
-    if(S.phase==='result'&&n>=S.due){if(S.dropBots){S.players=S.players.filter(p=>!p.bot);S.dropBots=false}sweep()}
     if(advance(S,n))dirty=true;
     if(dirty)commit();else if(n-lastBeat>2000)broadcast();
   }else if(T){
@@ -602,7 +609,8 @@ function render(old){
   $('me').innerHTML=`<div class="who"><b>${esc(my.name)}</b>${mine?seatInfo(me.id):''}<span class="m">${won(my.money)}</span></div>${mine?piles(G.cap[me.id],me.id)+badges(me.id,old):''}${V.phase==='play'?`<div id="bar"><i style="animation:drain ${V.left}ms linear both;width:${Math.min(100,V.left/V.span*100)}%"></i></div>`:''}`;
   const H=$('hand');H.className=turn&&G.step==='turn'?'on':'';
   if(mine){const f=new Set(G.floor.map(M));H.innerHTML=G.hand.map(c=>`<button data-h="${c}" class="${f.has(M(c))||isB(c)?'hit':''}" aria-label="${nm(c)}">${card(c)}</button>`).join('')+(G.pass[me.id]?`<button data-pass="1" aria-label="뒤집기만 하기">${card('b')}</button>`:'')}
-  else H.innerHTML=`<div class="wait">${!G?'':my.money<=0?'올인! 메뉴에서 10만원을 다시 받을 수 있어요.':G.sell.some(x=>x.id===me.id)?`광 ${G.sell.find(x=>x.id===me.id).g}장 팔고 쉬는 중이에요`:'관전 중이에요. 이번 판이 끝나면 같이 쳐요.'}</div>`;
+  else H.innerHTML=`<div class="wait">${!G?'':my.money<=0?'올인! 메뉴에서 10만원을 다시 받을 수 있어요.':G.sell.some(x=>x.id===me.id)?`광 ${G.sell.find(x=>x.id===me.id).g}장 팔고 쉬는 중이에요`:'관전 중이에요. 이번 판이 끝나고 레디하면 같이 쳐요.'}</div>`;
+  if(old&&!soloMode&&old.owner!==V.owner&&V.owner)toast(isOwn()?'이제 내가 방장이에요.':`${pl(V.owner).name}님이 방장이에요.`);
   fit();anim(pos,old);prompt_();banner();
 }
 // 손패: 실제 남은 폭과 높이로 한 줄/두 줄과 카드 크기를 정한다
@@ -635,26 +643,34 @@ function banner(){const l=V.fx.l;if(fxN<0||fxN>V.fx.n){fxN=V.fx.n;if(V.fx.n>2)re
     bq=bq.then(()=>new Promise(r=>{$('ban').innerHTML=`<div class="big"><small>${esc(who)}</small>${esc(f.text)}<small>${esc(f.sub)}</small></div>`;const go=/^(\d+)고!$/.exec(f.text);if(go)impact(+go[1]);else slap(1);setTimeout(r,950);const x=$('ban').firstChild;setTimeout(()=>x.remove(),1500)}))}}
 function open_(k,h){if(sheet!==k||$('sheet').innerHTML!==h){sheet=k;$('sheet').innerHTML=h}$('shade').hidden=false}
 function close_(){sheet=null;$('shade').hidden=true}
-const betRow=()=>`<p>점당</p><div class="chips">${[100,500,1000,2000].map(b=>`<button data-a="bet" data-v="${b}" class="${b===(V.nextBet||V.bet)?'sel':''}">${b}원</button>`).join('')}</div>`;
-const roster=()=>V.players.map(p=>`<div class="ln"><span>${esc(p.name)}${p.id===me.id?' (나)':''}${p.bot?'':p.on?'':' · 자리비움'}${V.phase==='play'&&!V.G.act.includes(p.id)?' · 관전':''}</span><b>${won(p.money)}</b></div>`).join('');
+const isOwn=()=>V.owner===me.id;
+const betRow=()=>!isOwn()?`<p>점당 <b>${V.nextBet||V.bet}원</b></p>`:`<p>점당</p><div class="chips">${[100,500,1000,2000].map(b=>`<button data-a="bet" data-v="${b}" class="${b===(V.nextBet||V.bet)?'sel':''}">${b}원</button>`).join('')}</div>`;
+const roster=()=>V.players.map(p=>`<div class="ln"><span>${esc(p.name)}${p.id===me.id?' (나)':''}${p.id===V.owner&&!soloMode?' <em class="ow">방장</em>':''}${p.bot?'':p.on?'':' · 자리비움'}${V.phase!=='play'&&!p.bot&&p.on&&p.id!==V.owner?(p.ready?' <em class="rd">레디</em>':' <em>대기 중</em>'):''}${V.phase==='play'&&!V.G.act.includes(p.id)?' · 관전':''}</span><b>${won(p.money)}</b></div>`).join('');
+let resT=-1,resW=false;
 function prompt_(){
   const G=V.G,k=sheet;
   if(k==='menu')return menu();if(k==='rules')return;
   if(V.phase==='lobby'){const n=V.players.filter(okP).length;
-    open_('lobby',`<h2 class="big">${soloMode?'연습 판':'방 '+esc(V.code)}</h2><p>${n<2?'친구가 들어오면 시작할 수 있어요.':n===2?'2명이라 맞고로 쳐요. 7점부터 나요.':n===3?'3명이라 고스톱으로 쳐요. 3점부터 나요.':`${n}명이라 3명이 치고 나머지는 돌아가며 광을 팔아요.`}</p><div>${roster()}</div>${betRow()}<button class="go" data-a="start" ${n<2?'disabled':''}>시작하기</button><button data-a="dex">패 도감 보기</button><div class="row">${soloMode?'':'<button data-a="inv">친구 초대</button>'}<button data-a="bot">봇 추가</button></div>${my0()}<button class="pale" data-a="leave">나가기</button>`);return}
+    open_('lobby',`<h2 class="big">${soloMode?'연습 판':'방 '+esc(V.code)}</h2><p>${n<2?(isOwn()?'친구가 들어오면 시작할 수 있어요.':'다른 사람을 기다리고 있어요.'):n===2?'2명이라 맞고로 쳐요. 7점부터 나요.':n===3?'3명이라 고스톱으로 쳐요. 3점부터 나요.':`${n}명이라 3명이 치고 나머지는 돌아가며 광을 팔아요.`}</p><div>${roster()}</div>${betRow()}${my0()}${startRow()}<button data-a="dex">패 도감 보기</button><div class="row">${soloMode?'':'<button data-a="inv">친구 초대</button>'}${isOwn()?'<button data-a="bot">봇 추가</button>':''}</div><button class="pale" data-a="leave">나가기</button>`);return}
   if(V.phase==='result'){const r=V.result;let h;
-    if(r.void)h='<h2 class="big">판 무효</h2><p>방을 돌리던 사람이 나가서 이번 판은 없던 걸로 하고 새로 시작해요.</p>';
+    if(r.void)h='<h2 class="big">판 무효</h2><p>방을 돌리던 사람이 나가서 이번 판은 없던 걸로 해요.</p>';
     else if(!r.w)h=`<h2 class="big">나가리</h2><p>아무도 못 났어요. 다음 판은 ${r.carry}배예요.</p>`;
     else h=`<h2 class="big">${esc(pl(r.w).name)} 승리</h2><div>${r.items.map(x=>`<div class="ln"><span>${x[0]}</span><b>${x[1]}점</b></div>`).join('')}${r.go?`<div class="ln"><span>${r.go}고</span><b>+${r.go}점</b></div>`:''}${r.mul.map(x=>`<div class="ln"><span>${x[0]}</span><b>×${x[1]}</b></div>`).join('')}<div class="ln"><span><b>합계</b></span><b>${r.pts}점</b></div></div><div><div class="ln"><span>${esc(pl(r.w).name)}</span><b class="up">+${won(r.sum)}</b></div>${r.pay.map(x=>`<div class="ln"><span>${esc(pl(x.id).name)}${x.tags.length?' · '+x.tags.join(', '):''}</span><b class="dn">-${won(x.amt)}</b></div>`).join('')}</div>`;
-    if(k!=='result'){const t=V.tid;setTimeout(()=>{if(V?.tid===t&&V.phase==='result'&&sheet!=='menu')open_('result',h+foot())},r.void?0:1300);if(k)close_()}else open_('result',h+foot());return}
+    if(k!=='result'&&resT!==V.tid){const t=resT=V.tid;resW=true;setTimeout(()=>{resW=false;if(V?.tid===t&&V.phase==='result'&&sheet!=='menu'&&sheet!=='rules')prompt_()},r.void?0:1300);if(k)close_()}else if(!resW)open_('result',h+foot());return}
   if(G.step==='ask'&&G.turn===me.id){const s=score(G.cap[me.id]);
     open_('ask',`<h2 class="big">${s.total}점 났어요!</h2><div>${s.items.map(x=>`<div class="ln"><span>${x[0]}</span><b>${x[1]}점</b></div>`).join('')}</div><p>고를 부르면 점수가 더 붙지만, 다른 사람이 나면 고박을 써요.</p><div class="row"><button class="go" data-a="go">${G.go[me.id]+1}고</button><button data-a="stop">스톱</button></div>`);return}
   if(k&&!(k.startsWith('sp')&&k==='sp'+V.tid))close_();
 }
 const my0=()=>pl(me.id).money<=0?'<button class="go" data-a="rebuy">10만원 다시 받기</button>':'';
-const foot=()=>my0()+'<button class="go" data-a="start">다음 판</button><p style="font-size:14px;text-align:center">잠시 뒤 자동으로 시작해요</p>';
-function menu(){open_('menu',`<h2 class="big">메뉴</h2><div>${roster()}</div>${betRow()}${V.phase==='play'?'<p style="font-size:14px">점당 금액은 다음 판부터 바뀌어요.</p>':''}${my0()}<div class="row"><button data-a="bot">봇 추가</button><button data-a="unbot">봇 빼기</button></div><div class="row"><button data-a="dex">패 도감</button><button data-a="rules">규칙 보기</button></div><div class="row"><button class="pale" data-a="leave">방 나가기</button><button class="go" data-a="x">닫기</button></div>`)}
-function rules(){open_('rules',`<h2 class="big">우리 방 규칙</h2><ul><li>2명은 맞고(10장씩, 7점), 3명은 고스톱(7장씩, 3점)이에요. 4명부터는 3명이 치고 나머지는 돌아가며 쉬면서 광을 팔아요. 광 한 장에 치는 사람마다 2점 값을 내고, 광은 두 명까지 팔 수 있어요.</li><li><b>고도리</b> 5점: 2·4·8월 열끗(새)</li><li><b>홍단</b> 3점: 1·2·3월 띠 / <b>청단</b> 3점: 6·9·10월 띠 / <b>초단</b> 3점: 4·5·7월 띠</li><li><b>광</b>: 1·3·8·11·12월. 삼광 3점(12월 비광이 끼면 2점), 사광 4점, 오광 15점</li><li>족보가 한 장 남으면 그 사람이 먹은 패 옆에 남은 달과 함께 '임박'이 떠요.</li><li>열끗·띠는 5장부터 1점, 피는 10장부터 1점이고 한 장 늘 때마다 1점씩 더해요.</li><li>9월 열끗은 열끗과 쌍피 중 점수가 높은 쪽으로 자동 계산해요.</li><li>쪽·따닥·싹쓸이·폭탄, 뻑 먹기는 상대마다 피 1장, 자뻑은 2장을 가져와요. 세 번 뻑이면 바로 이겨요.</li><li>1고 +1점, 2고 +2점, 3고부터는 고 수만큼 더한 뒤 2배, 4배로 늘어요.</li><li>흔들기·폭탄·열끗 7장·피박(고스톱 5장, 맞고 7장 이하)·광박은 각각 2배예요.</li><li>고를 부르고 지면 고박: 고스톱은 다른 사람 몫까지, 맞고는 2배를 내요.</li><li>총통은 10점, 나가리는 다음 판 2배예요.</li><li>보너스패는 피 2장짜리와 3장짜리가 한 장씩 있어요. 손에서 내면 바로 먹고 더미에서 한 장 받아 한 번 더 내요. 뒤집어서 나오면 가져가고 한 번 더 뒤집는데, 뻑이 나면 그 뻑에 묶여요. 처음부터 바닥에 깔리면 선이 가져가요.</li><li>시간 안에 안 내면 자동으로 쳐요. 가진 돈보다 많이 잃지는 않아요.</li></ul><button class="go" data-a="x">닫기</button>`)}
+// 방장은 시작, 나머지는 레디
+function startRow(){
+  if(isOwn()){const n=V.players.filter(p=>inNext(p,V.owner)).length,w=V.players.filter(p=>okP(p)&&!inNext(p,V.owner));
+    return`<button class="go" data-a="start" ${n<2?'disabled':''}>${V.phase==='lobby'?'시작하기':'다음 판 시작'}</button>${w.length?`<p class="hint">${esc(w.map(p=>p.name).join(', '))}님이 아직 레디 전이에요.${n<2?'':' 지금 시작하면 레디 안 한 사람은 관전해요.'}</p>`:n<2?'<p class="hint">두 명부터 시작할 수 있어요.</p>':''}`}
+  const p=pl(me.id);if(p.money<=0)return'';
+  return`<button class="${p.ready?'':'go'}" data-a="ready">${p.ready?'레디 취소':'레디'}</button><p class="hint">${p.ready?'':'레디를 눌러야 다음 판에 껴요. '}방장 ${esc(pl(V.owner).name)}님이 시작해요.</p>`}
+const foot=()=>my0()+startRow()+(soloMode?'':`<div>${roster()}</div>`)+'<button data-a="menu">메뉴</button>';
+function menu(){open_('menu',`<h2 class="big">메뉴</h2><div>${roster()}</div>${betRow()}${V.phase==='play'&&isOwn()?'<p style="font-size:14px">점당 금액은 다음 판부터 바뀌어요.</p>':''}${my0()}${isOwn()?'<div class="row"><button data-a="bot">봇 추가</button><button data-a="unbot">봇 빼기</button></div>':''}<div class="row"><button data-a="dex">패 도감</button><button data-a="rules">규칙 보기</button></div><div class="row"><button class="pale" data-a="leave">방 나가기</button><button class="go" data-a="x">닫기</button></div>`)}
+function rules(){open_('rules',`<h2 class="big">우리 방 규칙</h2><ul><li>방을 만든 사람이 방장이에요. 시작, 점당 금액, 봇은 방장만 정할 수 있고, 다른 사람은 레디를 눌러야 다음 판에 껴요. 방장이 자리를 비우면 먼저 들어온 사람이 대신해요.</li><li>2명은 맞고(10장씩, 7점), 3명은 고스톱(7장씩, 3점)이에요. 4명부터는 3명이 치고 나머지는 돌아가며 쉬면서 광을 팔아요. 광 한 장에 치는 사람마다 2점 값을 내고, 광은 두 명까지 팔 수 있어요.</li><li><b>고도리</b> 5점: 2·4·8월 열끗(새)</li><li><b>홍단</b> 3점: 1·2·3월 띠 / <b>청단</b> 3점: 6·9·10월 띠 / <b>초단</b> 3점: 4·5·7월 띠</li><li><b>광</b>: 1·3·8·11·12월. 삼광 3점(12월 비광이 끼면 2점), 사광 4점, 오광 15점</li><li>족보가 한 장 남으면 그 사람이 먹은 패 옆에 남은 달과 함께 '임박'이 떠요.</li><li>열끗·띠는 5장부터 1점, 피는 10장부터 1점이고 한 장 늘 때마다 1점씩 더해요.</li><li>9월 열끗은 열끗과 쌍피 중 점수가 높은 쪽으로 자동 계산해요.</li><li>쪽·따닥·싹쓸이·폭탄, 뻑 먹기는 상대마다 피 1장, 자뻑은 2장을 가져와요. 세 번 뻑이면 바로 이겨요.</li><li>1고 +1점, 2고 +2점, 3고부터는 고 수만큼 더한 뒤 2배, 4배로 늘어요.</li><li>흔들기·폭탄·열끗 7장·피박(고스톱 5장, 맞고 7장 이하)·광박은 각각 2배예요.</li><li>고를 부르고 지면 고박: 고스톱은 다른 사람 몫까지, 맞고는 2배를 내요.</li><li>총통은 10점, 나가리는 다음 판 2배예요.</li><li>보너스패는 피 2장짜리와 3장짜리가 한 장씩 있어요. 손에서 내면 바로 먹고 더미에서 한 장 받아 한 번 더 내요. 뒤집어서 나오면 가져가고 한 번 더 뒤집는데, 뻑이 나면 그 뻑에 묶여요. 처음부터 바닥에 깔리면 선이 가져가요.</li><li>시간 안에 안 내면 자동으로 쳐요. 가진 돈보다 많이 잃지는 않아요.</li></ul><button class="go" data-a="x">닫기</button>`)}
 async function invite(){
   const link=location.href.split('#')[0]+'#'+code,txt=IN_CLAUDE?code:link;
   if(!IN_CLAUDE&&navigator.share){try{await navigator.share({title:'화투방',text:'화투 치자! 방 코드 '+code,url:link});return}catch(e){if(e.name==='AbortError')return}}
@@ -663,7 +679,7 @@ async function invite(){
 document.addEventListener('click',ev=>{
   audio();const b=ev.target.closest('button');if(!b){if(ev.target.id==='shade'&&(sheet==='menu'||sheet==='rules'||sheet?.startsWith('sp'))){close_();if(V)prompt_()}return}
   if(b.dataset.a){const a=b.dataset.a;
-    if(a==='x'){close_();prompt_()}else if(a==='inv')invite();else if(a==='leave')leave();else if(a==='rules')rules();else if(a==='dex')dex();
+    if(a==='x'){close_();prompt_()}else if(a==='inv')invite();else if(a==='leave')leave();else if(a==='rules')rules();else if(a==='dex')dex();else if(a==='menu')menu();else if(a==='ready')doAct({t:'ready',v:!pl(me.id).ready});
     else if(a==='bet')doAct({t:'bet',v:+b.dataset.v});
     else if(a==='sp'){const o=JSON.parse(b.dataset.o);close_();doAct(o)}
     else{if(a==='go'||a==='stop'||a==='start')close_();if(a==='unbot'&&V.phase==='play')toast('이번 판이 끝나면 봇이 빠져요.');doAct({t:a})}
