@@ -8,9 +8,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
 <style>
 :root{color-scheme:dark;--felt:#4a5032;--felt2:#3a4027;--deep:#23271a;--paper:#f7eed8;--ink:#1d1713;--red:#c9222c;--gold:#f2c14b;
---fw:min(12.2vw,7.6vh,70px);--hw:min(calc((100vw - 32px)/7 - 4px),9.4vh,84px)}
+--fw:56px;--hw:47px}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
+html,body{height:100%}body{height:100dvh}
 body{margin:0;background:var(--felt);color:var(--paper);font:16px/1.5 "IBM Plex Sans KR",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;
 background-image:repeating-linear-gradient(0deg,#0000 0 3px,#00000014 3px 4px),repeating-linear-gradient(90deg,#0000 0 3px,#ffffff08 3px 4px)}
 [hidden]{display:none!important}
@@ -20,7 +20,7 @@ button.go{background:var(--red);color:#fff}button.pale{background:var(--paper);c
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .big{font-family:"Black Han Sans","IBM Plex Sans KR",sans-serif;font-weight:400;line-height:1.05}
-.c{display:block;width:var(--w);height:calc(var(--w)*1.6);border-radius:calc(var(--w)*.09);filter:drop-shadow(0 1px 1px #0008);flex:none}
+.c{display:block;width:var(--w);height:calc(var(--w)*1.6);border-radius:calc(var(--w)*.09);box-shadow:0 1px 2px #0009;flex:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -75,11 +75,14 @@ input{width:100%;height:48px;border-radius:8px;border:2px solid var(--deep);back
 @keyframes pk{to{outline-color:#fff}}
 .ppuk{background:#0004;border-radius:8px;box-shadow:0 0 0 3px #0004}
 #deck{position:relative}#deck span{position:absolute;inset:auto 0 4px;text-align:center;font-weight:700;font-size:14px;color:#fff}
-#hand{--w:var(--hw);display:grid;grid-template-columns:repeat(7,var(--w));gap:5px 4px;justify-content:center;min-height:calc(var(--w)*1.6)}
-#hand.ten{--hw:min(calc((100vw - 32px)/7 - 4px),7.4vh,70px);grid-template-columns:repeat(5,var(--w))}
-#hand button{transition:transform .12s}#hand.on button{cursor:pointer}#hand.on button.hit{transform:translateY(-5px)}#hand:not(.on) button{filter:brightness(.78)}
+#hand{--w:var(--hw);display:grid;grid-template-columns:repeat(var(--cols,7),var(--w));gap:6px 4px;justify-content:center;align-content:start;padding-top:5px;min-height:70px}
+#hand button{transition:transform .12s;cursor:default}#hand.on button{cursor:pointer}#hand.on button.hit{transform:translateY(-5px)}
 #hand button.hit::after{content:"";position:absolute;left:50%;bottom:4px;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 2px var(--ink)}
 #hand .wait{grid-column:1/-1;align-self:center;text-align:center;font-weight:600}
+@media(max-height:500px) and (orientation:landscape){
+#table{max-width:none;grid-template:auto auto minmax(0,1fr) auto/minmax(0,2fr) minmax(0,3fr);grid-template-areas:"t t" "o f" "m f" "h h";gap:4px 8px;padding:2px 10px 6px}
+#top{grid-area:t}#opps{grid-area:o}#me{grid-area:m;align-self:start;min-height:0}#floor{grid-area:f}#hand{grid-area:h}
+#top button{min-height:34px;padding:2px 12px}.seat{min-height:66px;padding:3px 7px;--pw:16px}#me{--pw:20px;padding:3px 7px}.who,.sub{line-height:1.3;min-height:0}}
 #bar{height:4px;background:#0005;border-radius:2px;overflow:hidden;margin-top:4px}#bar i{display:block;height:100%;background:var(--gold);transform-origin:0 50%}
 @keyframes drain{to{transform:scaleX(0)}}
 #ban{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:4}
@@ -552,19 +555,25 @@ function render(old){
   const my=pl(me.id),turn=G&&V.phase==='play'&&G.turn===me.id;
   $('me').className=turn?'turn':'';
   $('me').innerHTML=`<div class="who"><b>${esc(my.name)}</b>${mine?seatInfo(me.id):''}<span class="m">${won(my.money)}</span></div>${mine?piles(G.cap[me.id]):''}${V.phase==='play'?`<div id="bar"><i style="animation:drain ${V.left}ms linear both;width:${Math.min(100,V.left/V.span*100)}%"></i></div>`:''}`;
-  const H=$('hand');H.className=(G?.act.length===2&&mine&&G.hand.length>7?'ten ':'')+(turn&&G.step==='turn'?'on':'');
+  const H=$('hand');H.className=turn&&G.step==='turn'?'on':'';
   if(mine){const f=new Set(G.floor.map(M));H.innerHTML=G.hand.map(c=>`<button data-h="${c}" class="${f.has(M(c))?'hit':''}" aria-label="${nm(c)}">${card(c)}</button>`).join('')+(G.pass[me.id]?`<button data-pass="1" aria-label="뒤집기만 하기">${card('b')}</button>`:'')}
   else H.innerHTML=`<div class="wait">${!G?'':my.money<=0?'올인! 메뉴에서 10만원을 다시 받을 수 있어요.':G.sell.some(x=>x.id===me.id)?`광 ${G.sell.find(x=>x.id===me.id).g}장 팔고 쉬는 중이에요`:'관전 중이에요. 이번 판이 끝나면 같이 쳐요.'}</div>`;
   fit();anim(pos,old);prompt_();banner();
 }
-function fit(){const F=$('floor');let w=Math.min(innerWidth*.165,innerHeight*.115,96);for(;;w-=2){F.style.setProperty('--w',w+'px');if(w<30||F.scrollHeight<=F.clientHeight+1)break}}
-addEventListener('resize',()=>{if(V)fit()});
+// 손패: 실제 남은 폭과 높이로 한 줄/두 줄과 카드 크기를 정한다
+function fitHand(){const H=$('hand'),n=H.querySelectorAll('button').length;if(!n)return;
+  const W=$('table').clientWidth-20,B=$('table').clientHeight,low=B<=500&&innerWidth>innerHeight,max=(low?B*.3:B*.27)-6;
+  const size=k=>Math.floor(Math.min(W/Math.ceil(n/k)-4,(max/k-6)/1.6,84));
+  let k=1,w=size(1);if(size(2)>w*1.25){k=2;w=size(2)}
+  H.style.setProperty('--w',Math.max(28,w)+'px');H.style.setProperty('--cols',Math.ceil(n/k))}
+function fit(){fitHand();const F=$('floor');let w=Math.min(innerWidth*.165,innerHeight*.115,96);for(;;w-=2){F.style.setProperty('--w',w+'px');if(w<30||F.scrollHeight<=F.clientHeight+1)break}}
+new ResizeObserver(()=>{if(V)fit()}).observe($('table'));
 function anim(pos,old){
   if(matchMedia('(prefers-reduced-motion:reduce)').matches||!V.G)return;
   const dk=$('deck')?.getBoundingClientRect(),G=V.G,fresh=!old?.G||old.handNo!==V.handNo;let k=0;
   document.querySelectorAll('#table [data-c]').forEach(e=>{
     const id=+e.dataset.c,r=e.getBoundingClientRect();let o=fresh?null:pos[id],d=0;
-    if(!o){if(fresh){o=dk;d=k++*22}else if(id===G.flip||G.floor.includes(id))o=dk;else if(G.played.includes(id))o=document.querySelector(`[data-seat="${CSS.escape(G.turn)}"]`)?.getBoundingClientRect()}
+    if(!o){if(fresh){o=dk;d=k++*12}else if(id===G.flip||G.floor.includes(id))o=dk;else if(G.played.includes(id))o=document.querySelector(`[data-seat="${CSS.escape(G.turn)}"]`)?.getBoundingClientRect()}
     if(!o||!r.width)return;const x=o.left-r.left,y=o.top-r.top;if(Math.abs(x)+Math.abs(y)<2)return;
     e.animate([{transform:`translate(${x}px,${y}px) scale(${Math.min(2,o===dk||pos[id]?o.width/r.width:1)})`,transformOrigin:'0 0'},{transform:'none',transformOrigin:'0 0'}],{duration:300,delay:d,easing:'cubic-bezier(.2,.8,.3,1)',fill:'backwards'})});
   if(!fresh&&((G.played.length&&!old.G.played.length)||(G.flip!=null&&old.G.flip==null)))setTimeout(slap,200,.8);
